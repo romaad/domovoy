@@ -141,7 +141,10 @@ class WebDashboardTests(IsolatedAsyncioTestCase):
             response = await self.client.put(url, headers=headers, json={"schedule": [setpoint, invalid]})
             assert response.status == 400
         self.save.assert_not_awaited()
-        rows = [setpoint, *({"cron": cron, "targets": {"climate.room": 19}}
+        for name in (123, "a" * 101, "two\nlines"):
+            response = await self.client.put(url, headers=headers, json={"schedule": [setpoint | {"name": name}]})
+            assert response.status == 400
+        rows = [setpoint, *({"name": f"Routine {cron}", "cron": cron, "targets": {"climate.room": 19}}
                             for cron in ("0 7 * * *", "30 8 * * 0,6", "15 9 31 * *"))]
         response = await self.client.put(url, headers=headers, json={"schedule": rows})
         assert response.status == 200

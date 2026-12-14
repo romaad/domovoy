@@ -64,18 +64,23 @@ function CronPicker({row, change, remove}) {
 function ScheduleEditor({field, choices, value, onChange}) {
   const [rows, setRows] = useState(() => value.map(row => ({
     ...readRule(row),
+    name: row.name ?? "",
+    broadcast: row.temperature,
     pairs: row.targets
       ? Object.entries(row.targets).map(([entity, temperature]) => ({entity, temperature}))
       : choices.map(({id}) => ({entity: id, temperature: row.temperature})),
   })));
   const update = next => {
     setRows(next);
-    onChange(next.map(({pairs, ...rule}) => ({
+    onChange(next.map(({pairs, name, broadcast, ...rule}) => ({
+      ...(name?.trim() ? {name: name.trim()} : {}),
       cron: expression(rule),
-      targets: Object.fromEntries(pairs.map(({entity, temperature}) => [entity, temperature])),
+      ...(broadcast == null
+        ? {targets: Object.fromEntries(pairs.map(({entity, temperature}) => [entity, temperature]))}
+        : {temperature: broadcast}),
     })));
   };
-  const updateRow = (index, changes) => update(rows.map((row, i) => i === index ? {...row, ...changes} : row));
+  const updateRow = (index, changes) => update(rows.map((row, i) => i === index ? {...row, ...(changes.pairs ? {broadcast: undefined} : {}), ...changes} : row));
 
   return <fieldset disabled={!field.editable} aria-label={field.label} className="space-y-3">
     <p className="text-sm text-muted-foreground">Select the TRVs to change at each time. Temperatures use Home Assistant’s units.</p>
@@ -85,6 +90,13 @@ function ScheduleEditor({field, choices, value, onChange}) {
         pairs: row.pairs.map((pair, i) => i === pairIndex ? {...pair, ...changes} : pair),
       });
       return <div key={index} className="space-y-3 rounded-xl border border-solid border-border bg-card p-3">
+        <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">
+          {row.name?.trim() || `Schedule ${index + 1}`}
+        </h3>
+        <label className="m-0 grid grid-cols-1 gap-1 text-sm">Schedule name
+          <input className="w-full min-w-0" type="text" maxLength={100} placeholder="e.g. Weekday mornings"
+            value={row.name ?? ""} onChange={e => updateRow(index, {name: e.target.value})} />
+        </label>
         <CronPicker row={row} change={changes => updateRow(index, changes)}
           remove={field.editable && <Button variant="outline" type="button" aria-label={`Remove schedule ${index + 1}`}
             onClick={() => update(rows.filter((_, i) => i !== index))}>Remove schedule</Button>} />
