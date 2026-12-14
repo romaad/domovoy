@@ -47,8 +47,9 @@ type DashboardHistoryFunction = Callable[[Sequence[DashboardHistorySample]], Das
 
 
 class WeeklySetpoint(TypedDict):
-    weekday: int
-    time: str
+    cron: NotRequired[str]
+    weekday: NotRequired[int]
+    time: NotRequired[str]
     temperature: NotRequired[float]
     targets: NotRequired[dict[str, float]]
 
@@ -59,31 +60,44 @@ def _temperature(value: object) -> float:
     return float(value)
 
 
+def setpoint_rule(row: WeeklySetpoint) -> tuple[str, int | None, tuple[int, ...]]:
+    """Return HH:MM, optional month day and Python weekdays (empty means any)."""
+    if "cron" not in row:
+        day, at = row["weekday"], row["time"]
+        if (type(day) is not int or not 0 <= day <= 6 or not isinstance(at, str)
+                or not fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", at)):
+            raise ValueError("Use weekday 0–6 and HH:MM time.")
+        return at, None, (day,)
+    cron = row["cron"]
+    match = isinstance(cron, str) and fullmatch(
+        r"([0-5]?[0-9]) ([01]?[0-9]|2[0-3]) (\*|[1-9]|[12][0-9]|3[01]) \* (\*|[0-6](?:,[0-6]){0,6})", cron,
+    )
+    if not match or (match[3] != "*" and match[4] != "*"):
+        raise ValueError("Choose a time and repeat daily, on selected weekdays or on a day of the month.")
+    minute, hour, date, week = match.groups()
+    days = () if week == "*" else tuple(sorted({(int(n) + 6) % 7 for n in week.split(",")}))
+    return f"{int(hour):02}:{int(minute):02}", None if date == "*" else int(date), days
+
+
 def validate_weekly_setpoints(
     value: object, entities: set[str] | None = None,
 ) -> list[WeeklySetpoint]:
-    """Validate a local weekly schedule, including existing broadcast setpoints."""
-    message = "Use up to 100 schedule rows with a weekday, HH:MM time and at least one setpoint."
+    """Accept cron picker rules and existing weekly setpoints."""
+    message = "Use up to 100 schedule rows with a recurrence and at least one setpoint."
     if not isinstance(value, list) or len(value) > 100:
         raise ValueError(message)
-    slots: dict[tuple[int, str], WeeklySetpoint] = {}
+    slots: dict[tuple[str, int | None, tuple[int, ...]], WeeklySetpoint] = {}
     for row in value:
         if not isinstance(row, dict) or row.keys() not in (
             {"weekday", "time", "temperature"}, {"weekday", "time", "targets"},
+            {"cron", "temperature"}, {"cron", "targets"},
         ):
             raise ValueError(message)
-        day, at = row["weekday"], row["time"]
-        if (
-            not isinstance(day, int)
-            or isinstance(day, bool)
-            or not 0 <= day <= 6
-            or not isinstance(at, str)
-            or not fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", at)
-        ):
-            raise ValueError(message)
-        if (day, at) in slots:
-            raise ValueError("Each day and time can appear only once.")
-        entry: WeeklySetpoint = {"weekday": day, "time": at}
+        entry: WeeklySetpoint = ({"cron": row["cron"]} if "cron" in row
+                                 else {"weekday": row["weekday"], "time": row["time"]})
+        rule = setpoint_rule(entry)
+        if rule in slots:
+            raise ValueError("Combine targets for the same schedule and time in one row.")
         if "temperature" in row:
             entry["temperature"] = _temperature(row["temperature"])
         else:
@@ -96,7 +110,7 @@ def validate_weekly_setpoints(
             ):
                 raise ValueError("Choose at least one configured thermostat for each schedule row.")
             entry["targets"] = {entity: _temperature(temp) for entity, temp in targets.items()}
-        slots[day, at] = entry
+        slots[rule] = entry
     return list(slots.values())
 
 

@@ -136,10 +136,16 @@ class WebDashboardTests(IsolatedAsyncioTestCase):
             url, headers=headers, json={"schedule": [setpoint | {"targets": {"climate.other": 20}}]},
         )
         assert response.status == 400
+        for cron in ("0 9 32 * *", "0 7 1 * 1", "0 25 * * *", "0 7 * * 7", "", "0 7 * * 1"):
+            invalid = {"cron": cron, "temperature": 19}
+            response = await self.client.put(url, headers=headers, json={"schedule": [setpoint, invalid]})
+            assert response.status == 400
         self.save.assert_not_awaited()
-        response = await self.client.put(url, headers=headers, json={"schedule": [setpoint]})
+        rows = [setpoint, *({"cron": cron, "targets": {"climate.room": 19}}
+                            for cron in ("0 7 * * *", "30 8 * * 0,6", "15 9 31 * *"))]
+        response = await self.client.put(url, headers=headers, json={"schedule": rows})
         assert response.status == 200
-        self.save.assert_awaited_once_with(self.wrapper, {"schedule": [setpoint]})
+        self.save.assert_awaited_once_with(self.wrapper, {"schedule": rows})
 
     async def test_history_only_queries_configured_entities_and_artifacts(self) -> None:
         url = "/dashboard/api/apps/example/history"

@@ -5,17 +5,73 @@ import { Button } from "./button";
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const emptyTarget = () => ({entity: "", temperature: null});
 
+function readRule(row) {
+  if (!row.cron) return {mode: "weekly", days: [row.weekday], date: 1, time: row.time};
+  const [minute, hour, date, , week] = row.cron.split(" ");
+  return {
+    time: [hour, minute].map(n => n.padStart(2, "0")).join(":"),
+    mode: date !== "*" ? "monthly" : week !== "*" ? "weekly" : "daily",
+    date: date === "*" ? 1 : Number(date),
+    days: week === "*" ? [0] : week.split(",").map(n => (Number(n) + 6) % 7),
+  };
+}
+
+function expression({time, mode, date, days}) {
+  if (!time || (mode === "weekly" && !days.length)) return "";
+  const [hour, minute] = time.split(":").map(Number);
+  const week = mode === "weekly" ? days.map(day => (day + 1) % 7).sort().join(",") : "*";
+  return [minute, hour, mode === "monthly" ? date : "*", "*", week].join(" ");
+}
+
+function CronPicker({row, change, remove}) {
+  const {mode, days, date, time} = row;
+  return <>
+    <div className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
+      <label className="m-0 grid grid-cols-1 gap-1 text-sm">Repeat
+        <select className="w-full" value={mode} onChange={e => change({mode: e.target.value})}>
+          <option value="daily">Every day</option>
+          <option value="weekly">Selected weekdays</option>
+          <option value="monthly">Day of month</option>
+        </select>
+      </label>
+      <label className="m-0 grid grid-cols-1 gap-1 text-sm">Local time
+        <input className="w-full min-w-0" type="time" required value={time}
+          onChange={e => change({time: e.target.value})} />
+      </label>
+      {remove}
+    </div>
+    {mode === "weekly" && <div className="flex flex-wrap gap-2" role="group" aria-label="Weekdays">
+      {weekdays.map((day, i) => {
+        const active = days.includes(i);
+        return <button key={day} type="button" aria-label={day} aria-pressed={active}
+          className={active ? "bg-primary text-primary-foreground" : ""}
+          onClick={() => change({days: active ? days.filter(d => d !== i) : [...days, i]})}>
+          {day.slice(0, 3)}
+        </button>;
+      })}
+      {!days.length && <span role="alert">Select at least one day.</span>}
+    </div>}
+    {mode === "monthly" && <label>Day of month
+      <select value={date} onChange={e => change({date: Number(e.target.value)})}>
+        {Array.from({length: 31}, (_, i) => <option key={i}>{i + 1}</option>)}
+      </select>
+    </label>}
+    {mode === "monthly" && date > 28 && <small>Months without this date are skipped.</small>}
+    <div className="text-sm text-muted-foreground" aria-live="polite">Cron · <code>{expression(row) || "Incomplete rule"}</code></div>
+  </>;
+}
+
 function ScheduleEditor({field, choices, value, onChange}) {
   const [rows, setRows] = useState(() => value.map(row => ({
-    ...row,
+    ...readRule(row),
     pairs: row.targets
       ? Object.entries(row.targets).map(([entity, temperature]) => ({entity, temperature}))
       : choices.map(({id}) => ({entity: id, temperature: row.temperature})),
   })));
   const update = next => {
     setRows(next);
-    onChange(next.map(({weekday, time, pairs}) => ({
-      weekday, time,
+    onChange(next.map(({pairs, ...rule}) => ({
+      cron: expression(rule),
       targets: Object.fromEntries(pairs.map(({entity, temperature}) => [entity, temperature])),
     })));
   };
@@ -29,21 +85,9 @@ function ScheduleEditor({field, choices, value, onChange}) {
         pairs: row.pairs.map((pair, i) => i === pairIndex ? {...pair, ...changes} : pair),
       });
       return <div key={index} className="space-y-3 rounded-xl border border-solid border-border bg-card p-3">
-        <div className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]">
-          <label className="m-0 grid grid-cols-1 gap-1 text-sm">
-            Day
-            <select className="w-full" value={row.weekday} onChange={event => updateRow(index, {weekday: Number(event.target.value)})}>
-              {weekdays.map((day, weekday) => <option key={day} value={weekday}>{day}</option>)}
-            </select>
-          </label>
-          <label className="m-0 grid grid-cols-1 gap-1 text-sm">
-            Local time
-            <input className="w-full" type="time" required value={row.time}
-              onChange={event => updateRow(index, {time: event.target.value})} />
-          </label>
-          {field.editable && <Button variant="outline" type="button" aria-label={`Remove schedule ${index + 1}`}
-            onClick={() => update(rows.filter((_, i) => i !== index))}>Remove schedule</Button>}
-        </div>
+        <CronPicker row={row} change={changes => updateRow(index, changes)}
+          remove={field.editable && <Button variant="outline" type="button" aria-label={`Remove schedule ${index + 1}`}
+            onClick={() => update(rows.filter((_, i) => i !== index))}>Remove schedule</Button>} />
         {row.pairs.map((pair, pairIndex) => <div key={pairIndex}
           className="grid items-end gap-2 border-0 border-t border-solid border-border pt-2 sm:grid-cols-[2fr_1fr_auto]">
           <label className="m-0 grid min-w-0 grid-cols-1 gap-1 text-sm">
@@ -70,7 +114,7 @@ function ScheduleEditor({field, choices, value, onChange}) {
       </div>;
     })}
     {field.editable && <Button type="button" disabled={!choices.length || rows.length >= 100}
-      onClick={() => update([...rows, {weekday: 0, time: "07:00", pairs: [emptyTarget()]}])}>Add schedule</Button>}
+      onClick={() => update([...rows, {mode: "daily", days: [0], date: 1, time: "07:00", pairs: [emptyTarget()]}])}>Add schedule</Button>}
   </fieldset>;
 }
 
