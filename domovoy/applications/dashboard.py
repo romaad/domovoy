@@ -47,6 +47,7 @@ type DashboardHistoryFunction = Callable[[Sequence[DashboardHistorySample]], Das
 
 
 class WeeklySetpoint(TypedDict):
+    enabled: NotRequired[bool]
     name: NotRequired[str]
     cron: NotRequired[str]
     weekday: NotRequired[int]
@@ -89,13 +90,17 @@ def validate_weekly_setpoints(
         raise ValueError(message)
     slots: dict[tuple[str, int | None, tuple[int, ...]], WeeklySetpoint] = {}
     for row in value:
-        if not isinstance(row, dict) or (row.keys() - {"name"}) not in (
+        if not isinstance(row, dict) or (row.keys() - {"name", "enabled"}) not in (
             {"weekday", "time", "temperature"}, {"weekday", "time", "targets"},
             {"cron", "temperature"}, {"cron", "targets"},
         ):
             raise ValueError(message)
         entry: WeeklySetpoint = ({"cron": row["cron"]} if "cron" in row
                                  else {"weekday": row["weekday"], "time": row["time"]})
+        if "enabled" in row:
+            if not isinstance(row["enabled"], bool):
+                raise ValueError("Schedule enabled must be true or false.")
+            entry["enabled"] = row["enabled"]
         name = row.get("name", "")
         if not isinstance(name, str) or len(name) > 100 or len(name.splitlines()) > 1:
             raise ValueError("Use a single line of up to 100 characters for the schedule name.")

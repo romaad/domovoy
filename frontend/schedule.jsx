@@ -64,6 +64,7 @@ function CronPicker({row, change, remove}) {
 function ScheduleEditor({field, choices, value, onChange}) {
   const [rows, setRows] = useState(() => value.map(row => ({
     ...readRule(row),
+    enabled: row.enabled ?? true,
     name: row.name ?? "",
     broadcast: row.temperature,
     pairs: row.targets
@@ -72,8 +73,9 @@ function ScheduleEditor({field, choices, value, onChange}) {
   })));
   const update = next => {
     setRows(next);
-    onChange(next.map(({pairs, name, broadcast, ...rule}) => ({
+    onChange(next.map(({pairs, name, broadcast, enabled, ...rule}) => ({
       ...(name?.trim() ? {name: name.trim()} : {}),
+      enabled,
       cron: expression(rule),
       ...(broadcast == null
         ? {targets: Object.fromEntries(pairs.map(({entity, temperature}) => [entity, temperature]))}
@@ -86,13 +88,22 @@ function ScheduleEditor({field, choices, value, onChange}) {
     <p className="text-sm text-muted-foreground">Select the TRVs to change at each time. Temperatures use Home Assistant’s units.</p>
     {!choices.length && <p className="text-sm">Configure at least one TRV to add a scheduled setpoint.</p>}
     {rows.map((row, index) => {
+      const title = row.name?.trim() || `Schedule ${index + 1}`;
       const updatePair = (pairIndex, changes) => updateRow(index, {
         pairs: row.pairs.map((pair, i) => i === pairIndex ? {...pair, ...changes} : pair),
       });
       return <div key={index} className="space-y-3 rounded-xl border border-solid border-border bg-card p-3">
-        <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">
-          {row.name?.trim() || `Schedule ${index + 1}`}
-        </h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{title}</h3>
+          <button type="button" role="switch" aria-label={title} aria-checked={row.enabled}
+            className="flex shrink-0 items-center gap-2 border-0 bg-transparent px-0 text-sm"
+            onClick={() => updateRow(index, {enabled: !row.enabled})}>
+            {row.enabled ? "Enabled" : "Disabled"}
+            <span aria-hidden="true" className={`flex h-6 w-11 items-center rounded-full p-1 ${row.enabled ? "justify-end bg-primary" : "bg-muted-foreground"}`}>
+              <span className="h-4 w-4 rounded-full bg-background" />
+            </span>
+          </button>
+        </div>
         <label className="m-0 grid grid-cols-1 gap-1 text-sm">Schedule name
           <input className="w-full min-w-0" type="text" maxLength={100} placeholder="e.g. Weekday mornings"
             value={row.name ?? ""} onChange={e => updateRow(index, {name: e.target.value})} />
@@ -126,7 +137,7 @@ function ScheduleEditor({field, choices, value, onChange}) {
       </div>;
     })}
     {field.editable && <Button type="button" disabled={!choices.length || rows.length >= 100}
-      onClick={() => update([...rows, {mode: "daily", days: [0], date: 1, time: "07:00", pairs: [emptyTarget()]}])}>Add schedule</Button>}
+      onClick={() => update([...rows, {enabled: true, mode: "daily", days: [0], date: 1, time: "07:00", pairs: [emptyTarget()]}])}>Add schedule</Button>}
   </fieldset>;
 }
 

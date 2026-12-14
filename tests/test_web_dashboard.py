@@ -144,8 +144,13 @@ class WebDashboardTests(IsolatedAsyncioTestCase):
         for name in (123, "a" * 101, "two\nlines"):
             response = await self.client.put(url, headers=headers, json={"schedule": [setpoint | {"name": name}]})
             assert response.status == 400
+        for enabled in (0, "false", None):
+            response = await self.client.put(url, headers=headers, json={"schedule": [setpoint | {"enabled": enabled}]})
+            assert response.status == 400
         rows = [setpoint, *({"name": f"Routine {cron}", "cron": cron, "targets": {"climate.room": 19}}
                             for cron in ("0 7 * * *", "30 8 * * 0,6", "15 9 31 * *"))]
+        rows[1]["enabled"] = False
+        rows[2]["enabled"] = True
         response = await self.client.put(url, headers=headers, json={"schedule": rows})
         assert response.status == 200
         self.save.assert_awaited_once_with(self.wrapper, {"schedule": rows})
